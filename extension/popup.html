@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Overlord Companion</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 14px;
+      background: #0b0f17;
+      color: #e7ecf3;
+      font-family: -apple-system, "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+    }
+    h1 { font-size: 13px; margin: 0 0 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #b5c0d4; }
+    input, button { font: inherit; box-sizing: border-box; width: 100%; }
+    input {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #1f2937;
+      background: #11151f;
+      color: inherit;
+      margin-bottom: 8px;
+    }
+    button {
+      padding: 10px;
+      border-radius: 10px;
+      border: 0;
+      cursor: pointer;
+      font-weight: 600;
+      background: linear-gradient(135deg, #7cd1ff, #b58cff);
+      color: #0b0f17;
+      margin-bottom: 6px;
+    }
+    button.secondary {
+      background: #1a2230;
+      color: #e7ecf3;
+      font-weight: 500;
+    }
+    .status { font-size: 11px; color: #8a96a9; min-height: 16px; margin-top: 4px; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .hint { font-size: 11px; color: #6b7686; margin: 6px 0 10px; }
+  </style>
+</head>
+<body>
+  <h1>AI Overlord</h1>
+  <p class="hint">Send the active tab into your knowledge graph.</p>
+  <button id="capture">Capture this page</button>
+  <button id="captureSelection" class="secondary">Capture selection only</button>
+  <div class="status" id="status"></div>
+  <h1 style="margin-top: 14px;">Backend</h1>
+  <input id="backend" placeholder="http://127.0.0.1:8765" />
+  <div class="row">
+    <button id="save" class="secondary">Save</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

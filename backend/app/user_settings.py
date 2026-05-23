@@ -39,6 +39,9 @@ class HITLConfig(BaseModel):
     web_ai_send: bool = False
     social_post: bool = True
     social_dm: bool = True
+    # Phase 3.5 — accepting a self-improvement proposal merges agent-written
+    # code into the working tree. ALWAYS gated by default.
+    self_improve_accept: bool = True
     auto_approve_safe: bool = True
 
 
@@ -107,10 +110,24 @@ class UIConfig(BaseModel):
     language: str = "auto"
     show_agent_thoughts: bool = True
     show_reasoning_details: bool = True
+    # Phase 3.2 — render the live `reasoning.*` event stream in the chat
+    # side rail. On by default since the trace is the whole point of the
+    # advanced modes.
+    show_reasoning_trace: bool = True
     show_cost_tracker: bool = True
     compact_mode: bool = False
     animations_enabled: bool = True
     notification_sound: bool = True
+
+
+class ExperimentalConfig(BaseModel):
+    """Experimental, off-by-default capabilities."""
+
+    # Phase 3.5 — gate the self-improvement sandbox behind an explicit toggle.
+    autoimprove_enabled: bool = False
+    # Phase 3.4 — accept POST /web/capture from the Chrome companion
+    # extension. Required because we expose a new CORS origin.
+    accept_web_capture: bool = True
 
 
 class UserSettings(BaseModel):
@@ -122,6 +139,7 @@ class UserSettings(BaseModel):
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     ui: UIConfig = Field(default_factory=UIConfig)
     startup: StartupConfig = Field(default_factory=StartupConfig)
+    experimental: ExperimentalConfig = Field(default_factory=ExperimentalConfig)
     updated_at: float = Field(default_factory=time.time)
     version: int = 1
 

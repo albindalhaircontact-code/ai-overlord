@@ -2,6 +2,10 @@
 
 Uses DuckDuckGo by default (no API key needed). Optional Tavily API key
 (``TAVILY_API_KEY``) gives higher-quality results when configured.
+
+Phase 3.3: every successful search auto-ingests the hits into the knowledge
+graph as :code:`Query` + :code:`WebHit` + :code:`Host` nodes so the user can
+visualize the agent's research footprint.
 """
 
 from __future__ import annotations
@@ -38,22 +42,53 @@ class WebSearchTool(Tool):
         n = int(args.get("max_results", 5))
         tavily_key = os.environ.get("TAVILY_API_KEY")
         if tavily_key:
-            return await self._tavily(query, n, tavily_key)
-        return await self._ddg(query, n)
+            result = await self._tavily(query, n, tavily_key)
+        else:
+            result = await self._ddg(query, n)
+
+        if result.ok:
+            self._ingest(query, result.meta.get("hits", []))
+        return result
+
+    @staticmethod
+    def _format_hits(hits: list[dict[str, Any]]) -> str:
+        lines = []
+        for h in hits:
+            title = h.get("title") or h.get("url") or ""
+            url = h.get("url") or h.get("href") or ""
+            snippet = (h.get("snippet") or h.get("body") or h.get("content") or "")[:300]
+            lines.append(f"- {title} ({url})\n  {snippet}")
+        return "\n".join(lines)
+
+    def _ingest(self, query: str, hits: list[dict[str, Any]]) -> None:
+        if not hits:
+            return
+        try:
+            from ..memory.knowledge_graph import get_kg
+
+            get_kg().ingest_search_results(query, hits, source="web_search")
+        except Exception as e:  # noqa: BLE001
+            log.warning("web_search.kg_ingest_fail", error=str(e)[:200])
 
     async def _ddg(self, query: str, n: int) -> ToolResult:
         try:
             from duckduckgo_search import DDGS  # type: ignore
 
-            results = []
+            hits: list[dict[str, Any]] = []
             with DDGS() as ddgs:
                 for r in ddgs.text(query, max_results=n):
-                    results.append(
-                        f"- {r.get('title')} ({r.get('href')})\n  {r.get('body', '')[:300]}"
-                    )
-            if not results:
+                    hits.append({
+                        "title": r.get("title", ""),
+                        "url": r.get("href", ""),
+                        "snippet": r.get("body", ""),
+                    })
+            if not hits:
                 return ToolResult(ok=False, output="no results")
-            return ToolResult(ok=True, output="\n".join(results), meta={"engine": "ddg"})
+            return ToolResult(
+                ok=True,
+                output=self._format_hits(hits),
+                meta={"engine": "ddg", "hits": hits},
+            )
         except Exception as e:  # noqa: BLE001
             return ToolResult(ok=False, output=f"web_search error: {e}")
 
@@ -68,16 +103,18 @@ class WebSearchTool(Tool):
                 )
                 r.raise_for_status()
                 data = r.json()
-                lines = []
-                for item in data.get("results", []):
-                    lines.append(
-                        f"- {item.get('title')} ({item.get('url')})\n  "
-                        f"{item.get('content', '')[:300]}"
-                    )
+                hits = [
+                    {
+                        "title": item.get("title", ""),
+                        "url": item.get("url", ""),
+                        "snippet": item.get("content", ""),
+                    }
+                    for item in data.get("results", [])
+                ]
                 return ToolResult(
-                    ok=True,
-                    output="\n".join(lines) or "no results",
-                    meta={"engine": "tavily"},
+                    ok=bool(hits),
+                    output=self._format_hits(hits) or "no results",
+                    meta={"engine": "tavily", "hits": hits},
                 )
         except Exception as e:  # noqa: BLE001
             return ToolResult(ok=False, output=f"tavily error: {e}")

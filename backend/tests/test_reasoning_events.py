@@ -10,7 +10,6 @@ import asyncio
 from collections.abc import Iterable
 
 import pytest
-
 from backend.app.agents.bus import Event, MessageBus
 from backend.app.providers.base import ChatResponse
 from backend.app.reasoning.constitutional import ConstitutionalCritic

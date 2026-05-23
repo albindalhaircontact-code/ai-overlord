@@ -19,9 +19,12 @@ from .routes import knowledge as knowledge_routes
 from .routes import memory as memory_routes
 from .routes import onboarding as onboarding_routes
 from .routes import reasoning as reasoning_routes
+from .routes import self_improve as self_improve_routes
 from .routes import settings as settings_routes
 from .routes import tools as tools_routes
 from .routes import web_ai as web_ai_routes
+from .routes import web_capture as web_capture_routes
+from .user_settings import get_settings_manager
 
 configure_logging()
 log = get_logger(__name__)
@@ -60,6 +63,22 @@ def create_app() -> FastAPI:
     app.include_router(reasoning_routes.router)
     app.include_router(knowledge_routes.router)
     app.include_router(web_ai_routes.router)
+    app.include_router(web_capture_routes.router)
+    # Phase 3.5 — self-improvement sandbox: only mounted when the user has
+    # explicitly enabled the experimental capability.
+    if get_settings_manager().get().experimental.autoimprove_enabled:
+        app.include_router(self_improve_routes.router)
+        log.info("self_improve.routes_enabled")
+    else:
+        # Mount a stub router that only exposes /status so the frontend can
+        # detect that the feature is disabled without hitting 404.
+        from fastapi import APIRouter as _AR
+        stub = _AR(prefix="/self-improve", tags=["self-improve"])
+
+        @stub.get("/status")
+        def _stub_status() -> dict:
+            return {"enabled": False}
+        app.include_router(stub)
 
     @app.get("/health")
     def health():

@@ -73,7 +73,7 @@ class TreeOfThoughts:
         max_depth: int = 4,
         branching_factor: int = 3,
         beam_width: int = 2,
-        bus: "MessageBus | None" = None,
+        bus: MessageBus | None = None,
     ):
         self.router = router
         self.max_depth = max_depth
