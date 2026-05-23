@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import enum
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
@@ -31,6 +31,9 @@ from .constitutional import ConstitutionalCritic, ConstitutionalResult
 from .debate import DebateResult, MultiAgentDebate
 from .reflexion import ReflexionLoop, ReflexionResult
 from .tree_of_thoughts import ToTResult, TreeOfThoughts
+
+if TYPE_CHECKING:
+    from ..agents.bus import MessageBus
 
 log = get_logger(__name__)
 
@@ -103,12 +106,15 @@ class DeliberateReasoner:
     router : ModelRouter
     """
 
-    def __init__(self, router: ModelRouter):
+    def __init__(self, router: ModelRouter, bus: MessageBus | None = None):
         self.router = router
-        self.tot = TreeOfThoughts(router, max_depth=3, branching_factor=3, beam_width=2)
-        self.reflexion = ReflexionLoop(router, max_trials=3, pass_threshold=0.8)
-        self.debate = MultiAgentDebate(router, num_debaters=3, max_rounds=2)
-        self.constitutional = ConstitutionalCritic(router, max_revisions=2)
+        self.bus: MessageBus | None = bus
+        self.tot = TreeOfThoughts(
+            router, max_depth=3, branching_factor=3, beam_width=2, bus=bus,
+        )
+        self.reflexion = ReflexionLoop(router, max_trials=3, pass_threshold=0.8, bus=bus)
+        self.debate = MultiAgentDebate(router, num_debaters=3, max_rounds=2, bus=bus)
+        self.constitutional = ConstitutionalCritic(router, max_revisions=2, bus=bus)
 
     def analyze_complexity(self, task: str) -> ComplexityAnalysis:
         """Heuristic task complexity analysis."""
@@ -175,6 +181,14 @@ class DeliberateReasoner:
             strategy=strategy.value,
             difficulty=complexity.estimated_difficulty,
         )
+        await self._publish(
+            "reasoning.start",
+            task[:400],
+            {
+                "strategy": strategy.value,
+                "difficulty": complexity.estimated_difficulty,
+            },
+        )
 
         result = DeliberateResult(
             answer="",
@@ -212,7 +226,23 @@ class DeliberateReasoner:
         elif strategy == Strategy.FULL_PIPELINE:
             result = await self._full_pipeline(task, context, complexity)
 
+        await self._publish(
+            "reasoning.finish",
+            result.answer[:400],
+            {"strategy": strategy.value},
+        )
         return result
+
+    async def _publish(self, kind: str, content: str, meta: dict[str, Any]) -> None:
+        if self.bus is None:
+            return
+        from ..agents.bus import Event
+
+        ev = Event(kind=kind, actor="reasoner", content=content, meta=meta)  # type: ignore[arg-type]
+        try:
+            await self.bus.publish(ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("deliberate.bus_publish_fail", error=str(e)[:200])
 
     async def _direct(self, task: str, context: str = "") -> str:
         """Simple single-shot answer."""

@@ -24,7 +24,7 @@ from ..memory import EpisodicMemory
 from ..memory.knowledge_graph import KnowledgeGraph, extract_entities_and_relations
 from ..providers import ChatMessage, get_registry
 from ..providers.router import ModelRouter, TaskProfile
-from ..reasoning.deliberate import DeliberateReasoner
+from ..reasoning.deliberate import DeliberateReasoner, Strategy
 from ..tools import get_tools
 from ..user_settings import get_settings_manager
 from .bus import Event, MessageBus, get_bus
@@ -47,17 +47,52 @@ class Council:
         self.bus = bus or get_bus()
         self.tools = get_tools()
         self.router = ModelRouter(get_registry())
-        self.reasoner = DeliberateReasoner(self.router)
+        # Pass the bus into the reasoner so each strategy can publish a live
+        # trace consumed by the chat UI (phase 3.2).
+        self.reasoner = DeliberateReasoner(self.router, bus=self.bus)
         self.kg = KnowledgeGraph()
+
+    # ------------------------------------------------------------------
+    # Mode helpers
+    # ------------------------------------------------------------------
+
+    _MODE_TO_STRATEGY: dict[str, Strategy] = {
+        "tot": Strategy.TREE_OF_THOUGHTS,
+        "reflexion": Strategy.REFLEXION,
+        "debate": Strategy.DEBATE,
+        "constitutional": Strategy.CONSTITUTIONAL,
+        "full_pipeline": Strategy.FULL_PIPELINE,
+    }
 
     # ------------------------------------------------------------------
     # Public entrypoints
     # ------------------------------------------------------------------
 
-    async def ask(self, user_message: str, session: str = "default") -> str:
-        """Fast path — single Conductor call with available context."""
-        await self._emit("user.message", "user", user_message, {"session": session})
-        self.episodic.record(kind="user_msg", actor="user", content=user_message, session=session)
+    async def ask(
+        self,
+        user_message: str,
+        session: str = "default",
+        mode: str = "ask",
+    ) -> str:
+        """Fast path — single Conductor call with available context.
+
+        When ``mode`` matches a deliberate-reasoning strategy (``tot``,
+        ``reflexion``, ``debate``, ``constitutional``, ``full_pipeline``), the
+        request is routed through :class:`DeliberateReasoner` so the chat UI
+        can render the live thought trace.
+        """
+        await self._emit("user.message", "user", user_message, {"session": session, "mode": mode})
+        self.episodic.record(
+            kind="user_msg",
+            actor="user",
+            content=user_message,
+            session=session,
+            meta={"mode": mode},
+        )
+
+        strategy = self._MODE_TO_STRATEGY.get(mode)
+        if strategy is not None:
+            return await self._ask_with_strategy(user_message, session, strategy)
         history = self._history_for(session)
 
         # Check for relevant knowledge graph context
@@ -116,16 +151,96 @@ class Council:
 
         return resp.text
 
-    async def run_objective(self, objective: str, session: str = "default") -> dict[str, Any]:
-        """Full council with planner + parallel agents + critic loop."""
-        await self._emit("council.start", "system", objective, {"session": session})
+    async def _ask_with_strategy(
+        self, user_message: str, session: str, strategy: Strategy
+    ) -> str:
+        """Run a single reasoning strategy and surface its result as a chat turn."""
+        await self._emit(
+            "agent.thinking",
+            "reasoner",
+            f"Engaging {strategy.value} reasoning\u2026",
+            {"strategy": strategy.value},
+        )
+        try:
+            result = await self.reasoner.solve(user_message, strategy_override=strategy)
+            text = result.answer
+        except Exception as e:  # noqa: BLE001
+            log.warning("council.strategy_fail", strategy=strategy.value, error=str(e)[:200])
+            text = f"Reasoning error ({strategy.value}): {e}"
+        await self._emit(
+            "agent.message",
+            "reasoner",
+            text,
+            {"strategy": strategy.value, "phase": "reasoning"},
+        )
         self.episodic.record(
-            kind="user_msg", actor="user", content=objective, session=session, meta={"council": True}
+            kind="assistant_msg",
+            actor="reasoner",
+            content=text,
+            session=session,
+            meta={"strategy": strategy.value},
+        )
+        asyncio.create_task(self._extract_knowledge(user_message + "\n" + text))
+        return text
+
+    async def run_objective(
+        self,
+        objective: str,
+        session: str = "default",
+        mode: str = "auto",
+    ) -> dict[str, Any]:
+        """Full council with planner + parallel agents + critic loop."""
+        await self._emit(
+            "council.start",
+            "system",
+            objective,
+            {"session": session, "mode": mode},
+        )
+        self.episodic.record(
+            kind="user_msg", actor="user", content=objective, session=session, meta={"council": True, "mode": mode}
         )
 
         # Check settings for reasoning strategy
         sm = get_settings_manager()
         settings = sm.load()
+
+        # If the user explicitly asked for a single reasoning strategy, run
+        # that instead of the full plan/research/code/critic pipeline.
+        forced_strategy = self._MODE_TO_STRATEGY.get(mode)
+        if forced_strategy is not None:
+            try:
+                rr = await self.reasoner.solve(objective, strategy_override=forced_strategy)
+                final = rr.answer
+            except Exception as e:  # noqa: BLE001
+                log.warning("council.run_strategy_fail", strategy=forced_strategy.value, error=str(e)[:200])
+                final = f"Reasoning error ({forced_strategy.value}): {e}"
+            await self._emit(
+                "agent.message",
+                "reasoner",
+                final,
+                {"strategy": forced_strategy.value, "phase": "reasoning"},
+            )
+            await self._emit("council.finish", "system", "ok", {"verdict": "APPROVE", "mode": mode})
+            self.episodic.record(
+                kind="assistant_msg",
+                actor="reasoner",
+                content=final,
+                session=session,
+                meta={"strategy": forced_strategy.value, "mode": mode},
+            )
+            asyncio.create_task(self._extract_knowledge(f"{objective}\n{final}"))
+            return {
+                "plan": "",
+                "research": "",
+                "code": "",
+                "critique": "",
+                "verdict": "APPROVE",
+                "deep_analysis": final,
+                "oracle_voices": [],
+                "final": final,
+                "mode": mode,
+                "strategy": forced_strategy.value,
+            }
 
         # 1. Planner decomposes
         plan = await self._call_role(PLANNER, [

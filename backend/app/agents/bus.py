@@ -30,6 +30,27 @@ EventKind = Literal[
     "web_ai.ask",
     "web_ai.social.read",
     "web_ai.social.posted",
+    # Phase 3.2 — deep reasoning trace events. Each strategy publishes its
+    # intermediate steps on the bus so the chat UI can render them live.
+    "reasoning.start",
+    "reasoning.finish",
+    "reasoning.tot.expand",
+    "reasoning.tot.evaluate",
+    "reasoning.tot.solution",
+    "reasoning.reflexion.attempt",
+    "reasoning.reflexion.evaluate",
+    "reasoning.reflexion.iterate",
+    "reasoning.debate.position",
+    "reasoning.debate.round",
+    "reasoning.debate.judge",
+    "reasoning.constitutional.critique",
+    "reasoning.constitutional.revise",
+    # Phase 3.3 — knowledge graph ingestion events.
+    "knowledge.ingest",
+    # Phase 3.5 — self-improvement sandbox events.
+    "self_improve.propose",
+    "self_improve.accept",
+    "self_improve.reject",
 ]
 
 

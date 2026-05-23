@@ -16,11 +16,16 @@ Reference: https://arxiv.org/abs/2303.11366
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from pydantic import BaseModel, Field
 
 from ..log import get_logger
 from ..providers.base import ChatMessage
 from ..providers.router import ModelRouter, TaskProfile
+
+if TYPE_CHECKING:
+    from ..agents.bus import MessageBus
 
 log = get_logger(__name__)
 
@@ -63,10 +68,12 @@ class ReflexionLoop:
         router: ModelRouter,
         max_trials: int = 3,
         pass_threshold: float = 0.8,
+        bus: MessageBus | None = None,
     ):
         self.router = router
         self.max_trials = max_trials
         self.pass_threshold = pass_threshold
+        self.bus: MessageBus | None = bus
 
     async def solve(self, task: str, context: str = "") -> ReflexionResult:
         """Run the reflexion loop on *task*."""
@@ -77,13 +84,28 @@ class ReflexionLoop:
 
         for trial_num in range(1, self.max_trials + 1):
             response = await self._attempt(task, context, reflections)
+            await self._publish(
+                "reasoning.reflexion.attempt",
+                response,
+                {"strategy": "reflexion", "trial": trial_num},
+            )
             evaluation, score = await self._evaluate(task, response)
+            await self._publish(
+                "reasoning.reflexion.evaluate",
+                evaluation,
+                {"strategy": "reflexion", "trial": trial_num, "score": score},
+            )
 
             passed = score >= self.pass_threshold
             reflection = ""
             if not passed and trial_num < self.max_trials:
                 reflection = await self._reflect(task, response, evaluation)
                 reflections.append(reflection)
+                await self._publish(
+                    "reasoning.reflexion.iterate",
+                    reflection,
+                    {"strategy": "reflexion", "trial": trial_num},
+                )
 
             trial = ReflexionTrial(
                 trial_number=trial_num,
@@ -116,6 +138,17 @@ class ReflexionLoop:
             final_score=best_score,
             converged=any(t.passed for t in trials),
         )
+
+    async def _publish(self, kind: str, content: str, meta: dict[str, Any]) -> None:
+        if self.bus is None:
+            return
+        from ..agents.bus import Event
+
+        ev = Event(kind=kind, actor="reasoner", content=content[:2000], meta=meta)  # type: ignore[arg-type]
+        try:
+            await self.bus.publish(ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("reflexion.bus_publish_fail", error=str(e)[:200])
 
     async def _attempt(
         self, task: str, context: str, reflections: list[str]
