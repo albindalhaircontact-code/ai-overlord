@@ -133,9 +133,12 @@ This project deliberately does not include any code that bulk-creates accounts, 
 - [x] Onboarding wizard + keytar storage
 - [x] Memory (episodic + semantic) + retrieval
 - [x] Tools: web search, browser (Playwright CDP), shell, filesystem
+- [x] Phase 3.1 — Pixel-art virtual office reacting to bus events
+- [x] Phase 3.2 — Deep reasoning visible in chat (ToT / Reflexion / Debate / Constitutional traces)
+- [x] Phase 3.3 — Knowledge-graph auto-ingestion + force-directed visualization
+- [x] Phase 3.4 — Chrome companion extension (`extension/`) sending captures into the KG
+- [x] Phase 3.5 — Self-improvement sandbox routes + UI (HITL-gated, off by default)
 - [ ] Continuous screen vision loop (Pixtral) — partial
-- [ ] Sandboxed auto-improvement (git branch + CI gate) — stub
-- [ ] Chrome companion extension
 - [ ] Voice in/out (Gemini Live)
 - [ ] More providers: OpenRouter, Cerebras, Together
 

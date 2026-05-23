@@ -18,6 +18,7 @@ type Settings = {
     account_creation: boolean;
     email_sending: boolean;
     api_calls: boolean;
+    self_improve_accept: boolean;
     auto_approve_safe: boolean;
   };
   autonomy: {
@@ -55,10 +56,15 @@ type Settings = {
     theme: 'dark' | 'light' | 'auto';
     show_agent_thoughts: boolean;
     show_reasoning_details: boolean;
+    show_reasoning_trace: boolean;
     show_cost_tracker: boolean;
     compact_mode: boolean;
     animations_enabled: boolean;
     notification_sound: boolean;
+  };
+  experimental: {
+    autoimprove_enabled: boolean;
+    accept_web_capture: boolean;
   };
 };
 
@@ -273,6 +279,12 @@ export function SettingsPanel() {
                 <Toggle label="Account creation" checked={settings.hitl.account_creation} onChange={(v) => patch('hitl.account_creation', v)} />
                 <Toggle label="Email sending" checked={settings.hitl.email_sending} onChange={(v) => patch('hitl.email_sending', v)} />
                 <Toggle label="API calls" checked={settings.hitl.api_calls} onChange={(v) => patch('hitl.api_calls', v)} />
+                <Toggle
+                  label="Self-improvement merges"
+                  checked={settings.hitl.self_improve_accept}
+                  onChange={(v) => patch('hitl.self_improve_accept', v)}
+                  description="Require approval before merging an auto-generated patch"
+                />
                 <Toggle label="Auto-approve safe" checked={settings.hitl.auto_approve_safe} onChange={(v) => patch('hitl.auto_approve_safe', v)} description="Automatically approve low-risk actions" />
               </div>
             )}
@@ -326,6 +338,12 @@ export function SettingsPanel() {
           <Section title="Interface" collapsed>
             <Toggle label="Show agent thoughts" checked={settings.ui.show_agent_thoughts} onChange={(v) => patch('ui.show_agent_thoughts', v)} />
             <Toggle label="Show reasoning details" checked={settings.ui.show_reasoning_details} onChange={(v) => patch('ui.show_reasoning_details', v)} />
+            <Toggle
+              label="Show reasoning trace"
+              checked={settings.ui.show_reasoning_trace}
+              onChange={(v) => patch('ui.show_reasoning_trace', v)}
+              description="Render the live reasoning steps in a side panel during ToT / Reflexion / Debate / Constitutional runs"
+            />
             <Toggle label="Show cost tracker" checked={settings.ui.show_cost_tracker} onChange={(v) => patch('ui.show_cost_tracker', v)} />
             <Toggle label="Compact mode" checked={settings.ui.compact_mode} onChange={(v) => patch('ui.compact_mode', v)} />
             <Toggle label="Animations" checked={settings.ui.animations_enabled} onChange={(v) => patch('ui.animations_enabled', v)} />
@@ -367,6 +385,24 @@ export function SettingsPanel() {
             checked={settings.startup.auto_start_autonomy}
             onChange={(v) => patch('startup.auto_start_autonomy', v)}
             description="Resume 24/7 goal pursuit when the app launches"
+          />
+        </Section>
+      )}
+
+      {/* Experimental */}
+      {settings && (
+        <Section title="Experimental" collapsed>
+          <Toggle
+            label="Enable auto-improvement (advanced)"
+            checked={settings.experimental.autoimprove_enabled}
+            onChange={(v) => patch('experimental.autoimprove_enabled', v)}
+            description="Allow the agent to propose patches in a sandbox branch. Backend restart required."
+          />
+          <Toggle
+            label="Accept Chrome companion captures"
+            checked={settings.experimental.accept_web_capture}
+            onChange={(v) => patch('experimental.accept_web_capture', v)}
+            description="Allow the Chrome extension to POST web captures into the knowledge graph"
           />
         </Section>
       )}

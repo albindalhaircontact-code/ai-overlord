@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Send } from 'lucide-react';
 import clsx from 'clsx';
+import { apiJSON } from '../api';
 import { useStore } from '../store';
 import { ReasoningTrace } from './ReasoningTrace';
 
@@ -34,11 +35,19 @@ export function ChatPanel() {
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<ModeId>('ask');
   const [modeOpen, setModeOpen] = useState(false);
+  const [traceEnabled, setTraceEnabled] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [turns, pending]);
+
+  // Honor the "Show reasoning trace" UI setting.
+  useEffect(() => {
+    apiJSON<{ ui: { show_reasoning_trace: boolean } }>('/settings')
+      .then((s) => setTraceEnabled(s.ui.show_reasoning_trace !== false))
+      .catch(() => setTraceEnabled(true));
+  }, []);
 
   async function submit() {
     const text = input.trim();
@@ -49,7 +58,7 @@ export function ChatPanel() {
     else await ask(text, mode);
   }
 
-  const showReasoningTrace = mode !== 'ask' && mode !== 'council';
+  const showReasoningTrace = traceEnabled && mode !== 'ask' && mode !== 'council';
   const currentMode = MODES.find((m) => m.id === mode) ?? MODES[0];
 
   return (

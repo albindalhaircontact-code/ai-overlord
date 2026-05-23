@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
 import {
   Brain, Building2, MessagesSquare, Wrench, Settings2, Activity,
-  Sparkles, Target, Network,
+  Sparkles, Target, Network, GitPullRequest,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { useStore } from '../store';
@@ -14,6 +14,7 @@ const items = [
   { id: 'webai', label: 'Web-AI Mesh', icon: Network },
   { id: 'memory', label: 'Memory', icon: Brain },
   { id: 'tools', label: 'Tools', icon: Wrench },
+  { id: 'self-improve', label: 'Self-Improve', icon: GitPullRequest },
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ] as const;
 

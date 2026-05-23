@@ -38,7 +38,7 @@ type State = {
 
   // UI
   showOnboarding: boolean;
-  view: 'chat' | 'office' | 'memory' | 'tools' | 'reasoning' | 'autonomy' | 'settings' | 'webai';
+  view: 'chat' | 'office' | 'memory' | 'tools' | 'reasoning' | 'autonomy' | 'settings' | 'webai' | 'self-improve';
 
   // Actions
   init: () => Promise<void>;
