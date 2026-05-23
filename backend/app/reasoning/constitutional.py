@@ -15,11 +15,16 @@ Reference: https://arxiv.org/abs/2212.08073
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from pydantic import BaseModel, Field
 
 from ..log import get_logger
 from ..providers.base import ChatMessage
 from ..providers.router import ModelRouter, TaskProfile
+
+if TYPE_CHECKING:
+    from ..agents.bus import MessageBus
 
 log = get_logger(__name__)
 
@@ -71,10 +76,12 @@ class ConstitutionalCritic:
         router: ModelRouter,
         principles: list[str] | None = None,
         max_revisions: int = 3,
+        bus: MessageBus | None = None,
     ):
         self.router = router
         self.principles = principles or DEFAULT_PRINCIPLES
         self.max_revisions = max_revisions
+        self.bus: MessageBus | None = bus
 
     async def critique_and_revise(
         self, task: str, initial_response: str
@@ -86,6 +93,23 @@ class ConstitutionalCritic:
         for round_num in range(1, self.max_revisions + 1):
             violations = await self._critique(task, current)
             all_passed = all(not v.violated for v in violations)
+
+            await self._publish(
+                "reasoning.constitutional.critique",
+                "; ".join(
+                    f"{v.principle[:60]}: {'OK' if not v.violated else 'FAIL'}"
+                    for v in violations
+                ),
+                {
+                    "strategy": "constitutional",
+                    "round": round_num,
+                    "violations": [
+                        {"principle": v.principle, "violated": v.violated, "explanation": v.explanation[:200]}
+                        for v in violations
+                    ],
+                    "all_passed": all_passed,
+                },
+            )
 
             cr = CritiqueRound(
                 round_num=round_num,
@@ -102,6 +126,14 @@ class ConstitutionalCritic:
             revision = await self._revise(task, current, violations)
             cr.revision = revision
             rounds.append(cr)
+            await self._publish(
+                "reasoning.constitutional.revise",
+                revision,
+                {
+                    "strategy": "constitutional",
+                    "round": round_num,
+                },
+            )
             current = revision
 
             log.info(
@@ -117,6 +149,17 @@ class ConstitutionalCritic:
             all_principles_satisfied=rounds[-1].all_passed if rounds else False,
             principles_used=self.principles,
         )
+
+    async def _publish(self, kind: str, content: str, meta: dict[str, Any]) -> None:
+        if self.bus is None:
+            return
+        from ..agents.bus import Event
+
+        ev = Event(kind=kind, actor="reasoner", content=content[:2000], meta=meta)  # type: ignore[arg-type]
+        try:
+            await self.bus.publish(ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("constitutional.bus_publish_fail", error=str(e)[:200])
 
     async def _critique(
         self, task: str, response: str

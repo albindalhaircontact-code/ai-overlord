@@ -30,9 +30,47 @@ async def test_app_constructs():
         "/reasoning/solve",
         "/reasoning/strategies",
         "/knowledge/graph",
+        "/knowledge/graph/full",
         "/knowledge/entity",
+        # Phase 3.4
+        "/web/capture",
+        # Phase 3.5 — stub status is mounted even when feature is off
+        "/self-improve/status",
     ):
         assert expected in routes, f"missing route {expected}"
+
+
+@pytest.mark.asyncio
+async def test_self_improve_disabled_by_default():
+    """Phase 3.5 — when autoimprove is off, the stub returns 403-style status."""
+    from backend.app.main import create_app
+
+    app = create_app()
+    routes = [getattr(r, "path", None) for r in app.routes]
+    # The real endpoints should NOT be present when disabled.
+    assert "/self-improve/propose" not in routes
+    assert "/self-improve/accept" not in routes
+
+
+@pytest.mark.asyncio
+async def test_self_improve_enabled_mounts_routes(monkeypatch):
+    """Toggling experimental.autoimprove_enabled mounts the real router."""
+    from backend.app.main import create_app
+    from backend.app.user_settings import get_settings_manager
+
+    sm = get_settings_manager()
+    base = sm.get().model_copy()
+    sm._settings = base.model_copy(update={
+        "experimental": base.experimental.model_copy(update={"autoimprove_enabled": True}),
+    })
+    try:
+        app = create_app()
+        routes = [getattr(r, "path", None) for r in app.routes]
+        assert "/self-improve/propose" in routes
+        assert "/self-improve/accept" in routes
+        assert "/self-improve/history" in routes
+    finally:
+        sm._settings = base
 
 
 @pytest.mark.asyncio

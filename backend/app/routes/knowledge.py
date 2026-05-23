@@ -7,13 +7,13 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ..memory.knowledge_graph import KnowledgeGraph, extract_entities_and_relations
+from ..memory.knowledge_graph import extract_entities_and_relations, get_kg
 from ..providers import get_registry
 from ..providers.router import ModelRouter
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
-_kg = KnowledgeGraph()
+_kg = get_kg()
 
 
 class AddEntityRequest(BaseModel):
@@ -38,6 +38,12 @@ class ExtractRequest(BaseModel):
 @router.get("/graph")
 def get_graph() -> dict:
     return _kg.export_graph()
+
+
+@router.get("/graph/full")
+def get_graph_full(limit: int = 200) -> dict:
+    """Return the most-connected slice of the graph (Phase 3.3 viz)."""
+    return _kg.as_graph_view(limit=min(max(limit, 1), 1000))
 
 
 @router.get("/stats")

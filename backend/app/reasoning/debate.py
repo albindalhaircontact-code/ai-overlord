@@ -15,11 +15,16 @@ Reference: https://arxiv.org/abs/2305.14325
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from pydantic import BaseModel, Field
 
 from ..log import get_logger
 from ..providers.base import ChatMessage
 from ..providers.router import ModelRouter, TaskProfile
+
+if TYPE_CHECKING:
+    from ..agents.bus import MessageBus
 
 log = get_logger(__name__)
 
@@ -62,10 +67,12 @@ class MultiAgentDebate:
         router: ModelRouter,
         num_debaters: int = 3,
         max_rounds: int = 3,
+        bus: MessageBus | None = None,
     ):
         self.router = router
         self.num_debaters = num_debaters
         self.max_rounds = max_rounds
+        self.bus: MessageBus | None = bus
 
     async def solve(self, problem: str) -> DebateResult:
         """Run a multi-agent debate on *problem*."""
@@ -84,6 +91,15 @@ class MultiAgentDebate:
                     position=f"Debater {i + 1}",
                     argument=position,
                 )
+            )
+            await self._publish(
+                "reasoning.debate.position",
+                position,
+                {
+                    "strategy": "debate",
+                    "debater_id": i,
+                    "round": 0,
+                },
             )
         rounds.append(initial_round)
 
@@ -118,11 +134,30 @@ class MultiAgentDebate:
                         argument=revised,
                     )
                 )
+                await self._publish(
+                    "reasoning.debate.round",
+                    revised,
+                    {
+                        "strategy": "debate",
+                        "debater_id": i,
+                        "round": round_num,
+                    },
+                )
 
             positions = new_positions
             rounds.append(debate_round)
 
         answer, reasoning = await self._judge(problem, positions)
+        await self._publish(
+            "reasoning.debate.judge",
+            answer,
+            {
+                "strategy": "debate",
+                "converged": converged,
+                "consensus_round": consensus_round,
+                "reasoning": reasoning[:600],
+            },
+        )
 
         return DebateResult(
             answer=answer,
@@ -132,6 +167,17 @@ class MultiAgentDebate:
             consensus_round=consensus_round,
             judge_reasoning=reasoning,
         )
+
+    async def _publish(self, kind: str, content: str, meta: dict[str, Any]) -> None:
+        if self.bus is None:
+            return
+        from ..agents.bus import Event
+
+        ev = Event(kind=kind, actor="reasoner", content=content[:2000], meta=meta)  # type: ignore[arg-type]
+        try:
+            await self.bus.publish(ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("debate.bus_publish_fail", error=str(e)[:200])
 
     async def _initial_position(self, problem: str, debater_idx: int) -> str:
         """Generate an independent initial position."""

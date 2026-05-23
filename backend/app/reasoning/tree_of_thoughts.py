@@ -16,13 +16,16 @@ Reference: https://arxiv.org/abs/2305.10601
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
 from ..log import get_logger
 from ..providers.base import ChatMessage
 from ..providers.router import ModelRouter, TaskProfile
+
+if TYPE_CHECKING:
+    from ..agents.bus import MessageBus
 
 log = get_logger(__name__)
 
@@ -70,11 +73,13 @@ class TreeOfThoughts:
         max_depth: int = 4,
         branching_factor: int = 3,
         beam_width: int = 2,
+        bus: MessageBus | None = None,
     ):
         self.router = router
         self.max_depth = max_depth
         self.branching_factor = branching_factor
         self.beam_width = beam_width
+        self.bus: MessageBus | None = bus
         self._nodes: dict[str, ThoughtNode] = {}
         self._counter = 0
 
@@ -103,18 +108,32 @@ class TreeOfThoughts:
             if not candidates:
                 break
 
+            # Register candidates before evaluation so _trace_chain can walk
+            # the partial tree from the new node back to the root.
+            for node in candidates:
+                self._nodes[node.id] = node
+
             score_tasks = [
                 self._evaluate(node, problem) for node in candidates
             ]
             scores = await asyncio.gather(*score_tasks)
             for node, score in zip(candidates, scores, strict=False):
                 node.score = score
+                await self._publish(
+                    "reasoning.tot.expand",
+                    node.thought,
+                    {
+                        "strategy": "tree_of_thoughts",
+                        "node_id": node.id,
+                        "parent_id": node.parent_id,
+                        "depth": node.depth,
+                        "score": node.score,
+                        "terminal": node.is_terminal,
+                    },
+                )
 
             candidates.sort(key=lambda n: n.score, reverse=True)
             current_level = candidates[: self.beam_width]
-
-            for node in current_level:
-                self._nodes[node.id] = node
 
             if any(n.is_terminal for n in current_level):
                 break
@@ -123,6 +142,17 @@ class TreeOfThoughts:
         chain = self._trace_chain(best.id)
         answer = await self._synthesize(problem, chain)
 
+        await self._publish(
+            "reasoning.tot.solution",
+            answer,
+            {
+                "strategy": "tree_of_thoughts",
+                "chain": [self._nodes[nid].thought for nid in chain],
+                "score": best.score,
+                "nodes_explored": len(self._nodes),
+            },
+        )
+
         return ToTResult(
             answer=answer,
             best_chain=[self._nodes[nid].thought for nid in chain],
@@ -130,6 +160,17 @@ class TreeOfThoughts:
             max_depth_reached=max(n.depth for n in self._nodes.values()),
             all_paths=self._collect_paths(),
         )
+
+    async def _publish(self, kind: str, content: str, meta: dict[str, Any]) -> None:
+        if self.bus is None:
+            return
+        from ..agents.bus import Event
+
+        ev = Event(kind=kind, actor="reasoner", content=content[:2000], meta=meta)  # type: ignore[arg-type]
+        try:
+            await self.bus.publish(ev)
+        except Exception as e:  # noqa: BLE001
+            log.warning("tot.bus_publish_fail", error=str(e)[:200])
 
     async def _expand(
         self, parent: ThoughtNode, depth: int, problem: str

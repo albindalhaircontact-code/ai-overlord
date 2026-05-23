@@ -17,14 +17,22 @@ _council = Council()
 _episodic = EpisodicMemory()
 
 
+# Reasoning modes exposed by the chat surface. ``ask`` and ``council`` keep
+# their pre-3.2 behaviour. The others force the corresponding reasoning
+# strategy and stream its intermediate steps over the message bus.
+CHAT_MODES = {"auto", "ask", "council", "tot", "reflexion", "debate", "constitutional", "full_pipeline"}
+
+
 class AskRequest(BaseModel):
     message: str
     session: str = "default"
+    mode: str = "ask"
 
 
 class RunRequest(BaseModel):
     objective: str
     session: str = "default"
+    mode: str = "auto"
 
 
 class StreamRequest(BaseModel):
@@ -37,15 +45,17 @@ class StreamRequest(BaseModel):
 async def ask(req: AskRequest) -> dict:
     if not get_registry().has_any():
         raise HTTPException(status_code=412, detail="no providers configured; complete onboarding")
-    text = await _council.ask(req.message, session=req.session)
-    return {"text": text}
+    mode = req.mode if req.mode in CHAT_MODES else "ask"
+    text = await _council.ask(req.message, session=req.session, mode=mode)
+    return {"text": text, "mode": mode}
 
 
 @router.post("/chat/run")
 async def run_objective(req: RunRequest) -> dict:
     if not get_registry().has_any():
         raise HTTPException(status_code=412, detail="no providers configured; complete onboarding")
-    result = await _council.run_objective(req.objective, session=req.session)
+    mode = req.mode if req.mode in CHAT_MODES else "auto"
+    result = await _council.run_objective(req.objective, session=req.session, mode=mode)
     return result
 
 

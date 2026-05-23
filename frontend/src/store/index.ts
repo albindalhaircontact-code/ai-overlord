@@ -38,7 +38,7 @@ type State = {
 
   // UI
   showOnboarding: boolean;
-  view: 'chat' | 'office' | 'memory' | 'tools' | 'reasoning' | 'autonomy' | 'settings' | 'webai';
+  view: 'chat' | 'office' | 'memory' | 'tools' | 'reasoning' | 'autonomy' | 'settings' | 'webai' | 'self-improve';
 
   // Actions
   init: () => Promise<void>;
@@ -52,8 +52,8 @@ type State = {
   reloadKeys: () => Promise<void>;
   setView: (v: State['view']) => void;
   setShowOnboarding: (b: boolean) => void;
-  ask: (msg: string) => Promise<void>;
-  runObjective: (obj: string) => Promise<void>;
+  ask: (msg: string, mode?: string) => Promise<void>;
+  runObjective: (obj: string, mode?: string) => Promise<void>;
   connectEvents: () => void;
 
   loadWebAiSites: () => Promise<void>;
@@ -158,15 +158,20 @@ export const useStore = create<State>((set, get) => ({
   setView(v) { set({ view: v }); },
   setShowOnboarding(b) { set({ showOnboarding: b }); },
 
-  async ask(msg) {
-    const userTurn: ChatTurn = { id: crypto.randomUUID(), role: 'user', content: msg };
+  async ask(msg, mode = 'ask') {
+    const userTurn: ChatTurn = { id: crypto.randomUUID(), role: 'user', content: msg, meta: { mode } };
     set((s) => ({ turns: [...s.turns, userTurn], pending: true }));
     try {
-      const r = await apiJSON<{ text: string }>('/chat/ask', {
+      const r = await apiJSON<{ text: string; mode?: string }>('/chat/ask', {
         method: 'POST',
-        body: JSON.stringify({ message: msg }),
+        body: JSON.stringify({ message: msg, mode }),
       });
-      const a: ChatTurn = { id: crypto.randomUUID(), role: 'assistant', content: r.text };
+      const a: ChatTurn = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: r.text,
+        meta: { mode: r.mode ?? mode },
+      };
       set((s) => ({ turns: [...s.turns, a], pending: false }));
     } catch (e) {
       set((s) => ({
@@ -176,19 +181,22 @@ export const useStore = create<State>((set, get) => ({
     }
   },
 
-  async runObjective(obj) {
-    const userTurn: ChatTurn = { id: crypto.randomUUID(), role: 'user', content: `[council] ${obj}` };
+  async runObjective(obj, mode = 'auto') {
+    const userTurn: ChatTurn = { id: crypto.randomUUID(), role: 'user', content: `[council] ${obj}`, meta: { mode } };
     set((s) => ({ turns: [...s.turns, userTurn], pending: true }));
     try {
-      const r = await apiJSON<{ final: string; plan: string; critique: string; verdict: string }>(
+      const r = await apiJSON<{
+        final: string; plan: string; critique: string; verdict: string;
+        mode?: string; strategy?: string;
+      }>(
         '/chat/run',
-        { method: 'POST', body: JSON.stringify({ objective: obj }) },
+        { method: 'POST', body: JSON.stringify({ objective: obj, mode }) },
       );
       const a: ChatTurn = {
         id: crypto.randomUUID(),
         role: 'assistant',
         content: r.final,
-        meta: { plan: r.plan, critique: r.critique, verdict: r.verdict },
+        meta: { plan: r.plan, critique: r.critique, verdict: r.verdict, mode: r.mode ?? mode, strategy: r.strategy },
       };
       set((s) => ({ turns: [...s.turns, a], pending: false }));
     } catch (e) {

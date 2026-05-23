@@ -17,15 +17,30 @@ Inspired by:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from ..config import settings
 from ..log import get_logger
 
 log = get_logger(__name__)
+
+
+def _slug(text: str) -> str:
+    """Stable, lowercase URL-style slug used for entity ids."""
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "-", text.strip().lower()).strip("-")
+    return cleaned or hashlib.sha1(text.encode("utf-8")).hexdigest()[:10]
+
+
+def _hash_id(prefix: str, value: str) -> str:
+    digest = hashlib.sha1(value.encode("utf-8")).hexdigest()[:10]
+    return f"{prefix}:{digest}"
 
 
 class KnowledgeGraph:
@@ -212,6 +227,211 @@ class KnowledgeGraph:
             ],
             "edges": self._edges,
         }
+
+    # ------------------------------------------------------------------
+    # Phase 3.3 — auto-ingestion + view materialization
+    # ------------------------------------------------------------------
+
+    def _has_edge(self, source: str, target: str, relation: str) -> bool:
+        for e in self._edges:
+            if (
+                e.get("source") == source
+                and e.get("target") == target
+                and e.get("relation") == relation
+            ):
+                return True
+        return False
+
+    def _add_unique_edge(
+        self,
+        source: str,
+        target: str,
+        relation: str,
+        meta: dict[str, Any] | None = None,
+    ) -> bool:
+        if not source or not target or source == target:
+            return False
+        if self._has_edge(source, target, relation):
+            return False
+        self._edges.append({
+            "source": source,
+            "target": target,
+            "relation": relation,
+            "weight": 1.0,
+            "created_at": time.time(),
+            **(meta or {}),
+        })
+        return True
+
+    def ingest_search_results(
+        self,
+        query: str,
+        hits: Iterable[dict[str, Any]],
+        source: str = "web_search",
+    ) -> dict[str, int]:
+        """Auto-ingest a list of search hits as Query + WebHit + Host nodes.
+
+        Each hit is keyed by URL so re-searching the same query is idempotent.
+        Returns counts of newly created nodes/edges.
+        """
+        query_id = _hash_id("query", query.strip().lower())
+        new_nodes = 0
+        new_edges = 0
+
+        if query_id not in self._graph:
+            self._graph[query_id] = {
+                "label": query.strip(),
+                "type": "query",
+                "source": source,
+                "created_at": time.time(),
+                "updated_at": time.time(),
+            }
+            new_nodes += 1
+        else:
+            self._graph[query_id]["updated_at"] = time.time()
+
+        for hit in hits:
+            url = (hit.get("url") or hit.get("href") or "").strip()
+            title = (hit.get("title") or "").strip() or url
+            snippet = (hit.get("snippet") or hit.get("body") or hit.get("content") or "")[:500]
+            if not url:
+                continue
+
+            web_id = _hash_id("web", url.lower())
+            if web_id not in self._graph:
+                self._graph[web_id] = {
+                    "label": title,
+                    "type": "webhit",
+                    "url": url,
+                    "snippet": snippet,
+                    "source": source,
+                    "created_at": time.time(),
+                    "updated_at": time.time(),
+                }
+                new_nodes += 1
+            else:
+                self._graph[web_id]["updated_at"] = time.time()
+                if snippet:
+                    self._graph[web_id]["snippet"] = snippet
+
+            if self._add_unique_edge(query_id, web_id, "evidence_for"):
+                new_edges += 1
+
+            # Host node (e.g. wikipedia.org)
+            try:
+                host = urlparse(url).hostname or ""
+            except ValueError:
+                host = ""
+            if host:
+                host_id = _hash_id("host", host.lower())
+                if host_id not in self._graph:
+                    self._graph[host_id] = {
+                        "label": host,
+                        "type": "host",
+                        "created_at": time.time(),
+                        "updated_at": time.time(),
+                    }
+                    new_nodes += 1
+                if self._add_unique_edge(web_id, host_id, "hosted_on"):
+                    new_edges += 1
+
+        self._save()
+        log.info(
+            "knowledge_graph.ingest_search",
+            query=query[:80],
+            hits=len(list(hits)) if isinstance(hits, list) else None,
+            new_nodes=new_nodes,
+            new_edges=new_edges,
+        )
+        return {"new_nodes": new_nodes, "new_edges": new_edges}
+
+    def ingest_web_capture(
+        self,
+        url: str,
+        title: str = "",
+        selection: str = "",
+        screenshot_url: str = "",
+    ) -> dict[str, str]:
+        """Phase 3.4 — register a Chrome-extension capture as a WebHit node."""
+        url = url.strip()
+        title = (title or url).strip()
+        if not url:
+            return {"id": "", "label": ""}
+
+        web_id = _hash_id("web", url.lower())
+        existing = self._graph.get(web_id, {})
+        self._graph[web_id] = {
+            **existing,
+            "label": title,
+            "type": "webhit",
+            "url": url,
+            "snippet": (selection or existing.get("snippet", ""))[:1500],
+            "screenshot": screenshot_url or existing.get("screenshot", ""),
+            "source": "chrome_extension",
+            "created_at": existing.get("created_at", time.time()),
+            "updated_at": time.time(),
+        }
+
+        try:
+            host = urlparse(url).hostname or ""
+        except ValueError:
+            host = ""
+        if host:
+            host_id = _hash_id("host", host.lower())
+            if host_id not in self._graph:
+                self._graph[host_id] = {
+                    "label": host,
+                    "type": "host",
+                    "created_at": time.time(),
+                    "updated_at": time.time(),
+                }
+            self._add_unique_edge(web_id, host_id, "hosted_on")
+
+        self._save()
+        return {"id": web_id, "label": title}
+
+    def as_graph_view(self, limit: int = 200) -> dict[str, Any]:
+        """Return up to *limit* most-connected nodes plus their edges.
+
+        Suitable for force-directed visualization on the frontend.
+        """
+        degree: dict[str, int] = dict.fromkeys(self._graph, 0)
+        for e in self._edges:
+            src, tgt = e.get("source", ""), e.get("target", "")
+            if src in degree:
+                degree[src] += 1
+            if tgt in degree:
+                degree[tgt] += 1
+
+        ranked = sorted(
+            self._graph.items(),
+            key=lambda item: (
+                degree.get(item[0], 0),
+                item[1].get("updated_at", 0),
+            ),
+            reverse=True,
+        )[:limit]
+        keep_ids = {nid for nid, _ in ranked}
+        nodes = [
+            {"id": nid, "degree": degree.get(nid, 0), **attrs}
+            for nid, attrs in ranked
+        ]
+        edges = [
+            e for e in self._edges
+            if e.get("source") in keep_ids and e.get("target") in keep_ids
+        ]
+        return {"nodes": nodes, "edges": edges, "total_nodes": len(self._graph), "total_edges": len(self._edges)}
+
+
+_kg_singleton: KnowledgeGraph | None = None
+
+
+def get_kg() -> KnowledgeGraph:
+    """Process-wide :class:`KnowledgeGraph` used by routes/tools/agents."""
+    global _kg_singleton
+    if _kg_singleton is None:
+        _kg_singleton = KnowledgeGraph()
+    return _kg_singleton
 
 
 async def extract_entities_and_relations(

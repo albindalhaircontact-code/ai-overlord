@@ -8,9 +8,11 @@ Branch: `devin/<timestamp>-phase-3` (one branch, one cumulative PR at the end �
 
 ---
 
-## Phase 3.1 — Pixel-art virtual office
+## Phase 3.1 — Pixel-art virtual office — DONE
 
 **Status before:** the office exists as SVG rectangles + framer-motion in `frontend/src/components/AgentOffice.tsx`. There is no pixel-art, no sprite, no per-agent animation state.
+
+**Status now:** shipped — `PixelOffice` renders 7 sprite-based agents on a tiled canvas that reacts to bus events.
 
 **Goal:** replace the SVG floor with a 2D pixel-art scene where each of the 7 agents (Aiden the Planner, Mira the Researcher, Kade the Coder, Iris the Vision, Vex the Critic, Orin the Executor, Nyra the Conductor) is rendered as an animated sprite that reacts in real time to `MessageBus` events.
 
@@ -38,9 +40,11 @@ Branch: `devin/<timestamp>-phase-3` (one branch, one cumulative PR at the end �
 
 ---
 
-## Phase 3.2 — Deep reasoning visible in the chat (ToT / Reflexion / Debate)
+## Phase 3.2 — Deep reasoning visible in the chat — DONE
 
 **Status before:** the `DeliberateReasoner` is wired into the Council and used in `/chat/run` when `complexity > fast_mode_threshold`. The `ReasoningPanel` lets you trigger strategies in isolation, but the regular ChatPanel only exposes `ask` vs `council` — there's no way to force ToT, no live visualisation of the search tree, no trace of intermediate thoughts.
+
+**Status now:** shipped — chat dropdown surfaces ToT / Reflexion / Debate / Constitutional, all four strategies publish `reasoning.*` events on the bus, and `ReasoningTrace` renders them live in the side rail.
 
 **Goal:** make the reasoning *visible* during a normal chat exchange, so the user can see the agent actually deliberating.
 
@@ -65,9 +69,11 @@ Branch: `devin/<timestamp>-phase-3` (one branch, one cumulative PR at the end �
 
 ---
 
-## Phase 3.3 — Knowledge-graph visualization + automatic ingestion of search results
+## Phase 3.3 — Knowledge-graph visualization + automatic ingestion of search results — DONE
 
 **Status before:** the KG backend is solid (`memory/knowledge_graph.py`, `/knowledge/*` routes). Entity extraction triggers on conversations. There is **no UI visualisation** of the graph and search results from `tools/web_search.py` are **not** ingested into the KG.
+
+**Status now:** shipped — `WebSearchTool` auto-ingests every hit (deduplicated by URL), `/knowledge/graph/full` returns a degree-ranked slice, and `KnowledgeGraphView` renders a hand-rolled force-directed SVG inside the `Memory → Graph` tab.
 
 **Goal:** (a) when an agent runs a web search, automatically extract entities from the results and add them to the KG; (b) render the resulting graph in the Memory panel with interactive zoom/click.
 
@@ -91,9 +97,11 @@ Branch: `devin/<timestamp>-phase-3` (one branch, one cumulative PR at the end �
 
 ---
 
-## Phase 3.4 — Chrome companion extension
+## Phase 3.4 — Chrome companion extension — DONE
 
 **Status before:** no extension at all.
+
+**Status now:** shipped — `extension/` ships a Manifest V3 service worker + popup + content script that POSTs captures to `/web/capture`, which calls `KnowledgeGraph.ingest_web_capture` and emits `knowledge.ingest`.
 
 **Goal:** a small Manifest V3 extension that adds a button "Push to Overlord" (and a context-menu entry) on every page. Clicking sends `{url, title, selection, screenshot_data_url}` to `POST http://127.0.0.1:8765/web/capture`, where the backend ingests it into the KG.
 
@@ -112,9 +120,11 @@ Branch: `devin/<timestamp>-phase-3` (one branch, one cumulative PR at the end �
 
 ---
 
-## Phase 3.5 — Auto-improvement sandbox: wired + UI
+## Phase 3.5 — Auto-improvement sandbox: wired + UI — DONE
 
 **Status before:** `backend/app/autonomy/self_improve.py` exists (179 lines, has git-branch + tests + rollback logic). It's not exposed via any route, not wired into autonomy, and `autoimprove_enabled` defaults to `False`.
+
+**Status now:** shipped — `routes/self_improve.py` exposes propose/accept/reject/history (conditionally mounted on `experimental.autoimprove_enabled`), HITL gates the accept merge, and `SelfImprovePanel` renders proposals with test output + accept/reject buttons.
 
 **Goal:** expose it safely behind explicit user opt-in.
 

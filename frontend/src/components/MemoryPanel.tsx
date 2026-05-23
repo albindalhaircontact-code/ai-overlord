@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import clsx from 'clsx';
 import { apiJSON } from '../api';
+import { KnowledgeGraphView } from './KnowledgeGraphView';
 
 type Episode = {
   id: number;
@@ -9,7 +11,43 @@ type Episode = {
   content: string;
 };
 
+type Tab = 'episodic' | 'graph';
+
 export function MemoryPanel() {
+  const [tab, setTab] = useState<Tab>('episodic');
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="px-8 pt-4 pb-2 flex items-center gap-2 border-b border-glass-ring">
+        <TabButton active={tab === 'episodic'} onClick={() => setTab('episodic')}>
+          Episodic
+        </TabButton>
+        <TabButton active={tab === 'graph'} onClick={() => setTab('graph')}>
+          Graph
+        </TabButton>
+      </div>
+      <div className="flex-1 min-h-0">
+        {tab === 'episodic' ? <EpisodicView /> : <KnowledgeGraphView />}
+      </div>
+    </div>
+  );
+}
+
+function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      className={clsx(
+        'px-3 py-1.5 text-[11px] rounded-lg uppercase tracking-widest font-mono transition',
+        active ? 'bg-white/10 text-white' : 'text-ink-300 hover:text-white',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function EpisodicView() {
   const [items, setItems] = useState<Episode[]>([]);
   const [q, setQ] = useState('');
   useEffect(() => {
